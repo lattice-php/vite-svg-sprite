@@ -15,8 +15,12 @@ type CallablePlugin = {
   configureServer?: (server: unknown) => void;
 };
 
-async function buildWith(plugins: ReturnType<typeof svgSprite>[]): Promise<Rollup.RollupOutput> {
+async function buildWith(
+  plugins: ReturnType<typeof svgSprite>[],
+  base?: string,
+): Promise<Rollup.RollupOutput> {
   const result = (await build({
+    base,
     logLevel: "silent",
     configFile: false,
     build: {
@@ -50,16 +54,25 @@ describe("svgSprite plugin (build)", () => {
 
     const chunk = output.find((item): item is Rollup.OutputChunk => item.type === "chunk");
     expect(chunk).toBeDefined();
-    // The href export must point at the emitted, hashed sprite file (referenced
-    // relative to the chunk, so by basename) via `new URL(..., import.meta.url)`.
-    const spriteBasename = (asset?.fileName ?? "MISSING").split("/").pop() ?? "MISSING";
-    expect(chunk?.code).toContain(spriteBasename);
-    expect(chunk?.code).toContain("import.meta.url");
+    // The href export must point at the emitted, hashed sprite file. Vite
+    // resolves the file URL itself (honouring `base`), so with the default base
+    // it is the root-relative asset path.
+    expect(chunk?.code).toContain(`"/${asset?.fileName ?? "MISSING"}"`);
     // ...and the ids must be inlined.
     expect(chunk?.code).toContain("house");
     expect(chunk?.code).toContain("check");
     // No leftover Rollup placeholder.
     expect(chunk?.code).not.toContain("ROLLUP_FILE_URL");
+  });
+
+  it("prefixes the sprite URL with the configured base", async () => {
+    const { output } = await buildWith([svgSprite({ iconDirs: [baseDir] })], "/build/");
+
+    const asset = output.find(
+      (item): item is Rollup.OutputAsset => item.type === "asset" && /sprite-.*\.svg$/.test(item.fileName),
+    );
+    const chunk = output.find((item): item is Rollup.OutputChunk => item.type === "chunk");
+    expect(chunk?.code).toContain(`"/build/${asset?.fileName ?? "MISSING"}"`);
   });
 
   it("respects a custom virtualModuleId", async () => {
